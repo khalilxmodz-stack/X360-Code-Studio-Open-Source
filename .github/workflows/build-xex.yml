@@ -35,6 +35,10 @@ jobs:
         run: |
           chmod +x xsdk/tools/toolchain/build.sh
           JOBS=2 xsdk/tools/toolchain/build.sh
+          export PATH="$HOME/xsdk-gcc/bin:$PATH"
+          cd xsdk
+          make
+          cd ..
       - name: Configure project
         run: |
           cmake -S . -B build -G Ninja \
