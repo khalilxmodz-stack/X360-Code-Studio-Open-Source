@@ -8,7 +8,7 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-24.04
-    timeout-minutes: 180
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - uses: actions/checkout@v4
@@ -16,7 +16,7 @@ jobs:
           repository: xenosworks/xsdk
           path: xsdk
       - name: Install dependencies
-        run: sudo apt-get update && sudo apt-get install -y build-essential cmake ninja-build git curl patch texinfo libgmp-dev libmpfr-dev libmpc-dev zlib1g-dev libisl-dev python3
+        run: sudo apt-get update -o Acquire::Retries=2 && sudo apt-get install -y --no-install-recommends build-essential cmake ninja-build git curl patch texinfo libgmp-dev libmpfr-dev libmpc-dev zlib1g-dev libisl-dev python3
       - name: Restore toolchain cache
         uses: actions/cache@v4
         with:
@@ -31,7 +31,9 @@ jobs:
         uses: actions/cache@v4
         with:
           path: xsdk/build
-          key: x360-xsdk-sdk-${{ runner.os }}-${{ hashFiles('xsdk/src/**','xsdk/include/**','xsdk/tools/**','xsdk/imports/**') }}-v1
+          key: x360-xsdk-sdk-${{ runner.os }}-${{ hashFiles('xsdk/src/**','xsdk/include/**','xsdk/tools/**','xsdk/imports/**') }}-v2
+          restore-keys: |
+            x360-xsdk-sdk-${{ runner.os }}-
       - name: Build SDK libraries required by editor
         run: |
           export PATH="$HOME/xsdk-gcc/bin:$PATH"
