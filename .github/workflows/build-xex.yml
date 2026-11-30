@@ -25,7 +25,7 @@ jobs:
       - name: Build toolchain only if uncached
         run: |
           if [ ! -x "$HOME/xsdk-gcc/bin/powerpc-xsdk-elf-gcc" ]; then
-            JOBS=2 xsdk/tools/toolchain/build.sh
+            JOBS=2 bash xsdk/tools/toolchain/build.sh
           fi
       - name: Restore SDK component cache
         uses: actions/cache@v4
