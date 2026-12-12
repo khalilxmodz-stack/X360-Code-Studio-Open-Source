@@ -11,7 +11,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: x360-xex-${"$"}{{ github.ref }}
+  group: x360-xex-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -49,9 +49,9 @@ jobs:
             ~/xsdk-gcc
             ~/xsdk-gcc-work
             vendor/xsdk/build
-          key: ${"$"}{{ runner.os }}-xdk-${"$"}{{ steps.xsdk.outputs.commit }}-${"$"}{{ hashFiles('vendor/xsdk/tools/toolchain/**', 'vendor/xsdk/Makefile', 'vendor/xsdk/src/**', 'vendor/xsdk/include/**') }}
+          key: ${{ runner.os }}-xdk-${{ steps.xsdk.outputs.commit }}-${{ hashFiles('vendor/xsdk/tools/toolchain/**', 'vendor/xsdk/Makefile', 'vendor/xsdk/src/**', 'vendor/xsdk/include/**') }}
           restore-keys: |
-            ${"$"}{{ runner.os }}-xdk-${"$"}{{ steps.xsdk.outputs.commit }}-
+            ${{ runner.os }}-xdk-${{ steps.xsdk.outputs.commit }}-
 
       - name: Build XSDK PowerPC toolchain (cache miss only)
         if: steps.toolchain-cache.outputs.cache-hit != 'true'
