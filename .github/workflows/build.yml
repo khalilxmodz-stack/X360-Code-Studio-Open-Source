@@ -1,0 +1,97 @@
+name: Xbox 360 XEX Build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: x360-xex-${"$"}{{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-xex:
+    name: Build KIXFlasher.xex
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout project
+        uses: actions/checkout@v4
+
+      - name: Checkout XSDK
+        id: xsdk
+        uses: actions/checkout@v4
+        with:
+          repository: xenosworks/xsdk
+          path: vendor/xsdk
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            build-essential bison flex texinfo \
+            libgmp-dev libmpfr-dev libmpc-dev \
+            curl xz-utils patch python3 cmake ninja-build
+
+      - name: Cache Xbox 360 compiler and SDK build
+        id: toolchain-cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/xsdk-gcc
+            ~/xsdk-gcc-work
+            vendor/xsdk/build
+          key: ${"$"}{{ runner.os }}-xdk-${"$"}{{ steps.xsdk.outputs.commit }}-${"$"}{{ hashFiles('vendor/xsdk/tools/toolchain/**', 'vendor/xsdk/Makefile', 'vendor/xsdk/src/**', 'vendor/xsdk/include/**') }}
+          restore-keys: |
+            ${"$"}{{ runner.os }}-xdk-${"$"}{{ steps.xsdk.outputs.commit }}-
+
+      - name: Build XSDK PowerPC toolchain (cache miss only)
+        if: steps.toolchain-cache.outputs.cache-hit != 'true'
+        run: |
+          PREFIX="$HOME/xsdk-gcc" \
+          WORK="$HOME/xsdk-gcc-work" \
+          JOBS="$(nproc)" \
+          vendor/xsdk/tools/toolchain/build.sh
+
+      - name: Build XSDK runtime library
+        run: |
+          make -C vendor/xsdk -j"$(nproc)" \
+            TOOLCHAIN="$HOME/xsdk-gcc/bin/powerpc-xsdk-elf-" \
+            build/libxsdk.a
+
+      - name: Run host validation tests
+        run: |
+          mkdir -p build-host
+          cc -std=c11 -Wall -Wextra -Werror \
+            -Iinclude src/image_rules.c tests/test_image_rules.c \
+            -o build-host/test_image_rules
+          ./build-host/test_image_rules
+
+      - name: Configure XEX project
+        run: |
+          cmake -S . -B build -G Ninja \
+            -DCMAKE_TOOLCHAIN_FILE="$GITHUB_WORKSPACE/vendor/xsdk/cmake/xsdk.cmake" \
+            -DXSDK_TOOLCHAIN="$HOME/xsdk-gcc" \
+            -DCMAKE_BUILD_TYPE=Release
+
+      - name: Build XEX
+        run: |
+          cmake --build build --parallel "$(nproc)"
+          test -s build/KIXFlasher.xex
+          file build/KIXFlasher.xex
+
+      - name: Upload Xbox 360 XEX
+        uses: actions/upload-artifact@v4
+        with:
+          name: KIX-X360-USB-Flasher
+          path: build/KIXFlasher.xex
+          if-no-files-found: error
+          retention-days: 14
