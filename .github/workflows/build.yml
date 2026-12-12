@@ -17,7 +17,7 @@ concurrency:
 jobs:
   build-xex:
     name: Build KIXFlasher.xex
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 45
 
     steps:
@@ -49,7 +49,7 @@ jobs:
             ~/xsdk-gcc
             ~/xsdk-gcc-work
             vendor/xsdk/build
-          key: ${{ runner.os }}-xdk-${{ steps.xsdk.outputs.commit }}-${{ hashFiles('vendor/xsdk/tools/toolchain/**', 'vendor/xsdk/Makefile', 'vendor/xsdk/src/**', 'vendor/xsdk/include/**') }}
+          key: ${{ runner.os }}-xdk-${{ steps.xsdk.outputs.commit }}-${{ hashFiles('vendor/xsdk/tools/toolchain/**', 'vendor/xsdk/Makefile', 'vendor/xsdk/src/**', 'vendor/xsdk/include/**', 'vendor/xsdk/imports/**', 'vendor/xsdk/tools/**') }}
           restore-keys: |
             ${{ runner.os }}-xdk-${{ steps.xsdk.outputs.commit }}-
 
@@ -59,7 +59,7 @@ jobs:
           PREFIX="$HOME/xsdk-gcc" \
           WORK="$HOME/xsdk-gcc-work" \
           JOBS="$(nproc)" \
-          vendor/xsdk/tools/toolchain/build.sh
+          bash vendor/xsdk/tools/toolchain/build.sh
 
       - name: Build XSDK runtime library
         run: |
