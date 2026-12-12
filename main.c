@@ -159,7 +159,7 @@ static bool make_path(char output[PATH_BYTES], const char *folder, const char *n
     const size_t length = strlen(folder);
     const char *separator = (length && folder[length - 1] == '/') ? "" : "/";
     const int written = snprintf(output, PATH_BYTES, "%s%s%s", folder, separator, name);
-    return written > 0 && written < PATH_BYTES;
+    return written > 0 && written < (int)PATH_BYTES;
 }
 
 static bool is_supported_file(const char *name)
@@ -210,8 +210,11 @@ static bool refresh_directory(void)
         if (!is_directory && !is_supported_file(entry->d_name))
             continue;
 
-        (void)snprintf(entries[entry_count].name, sizeof(entries[entry_count].name),
-            "%s", entry->d_name);
+        const size_t name_length = strlen(entry->d_name);
+        if (name_length >= sizeof(entries[entry_count].name))
+            continue;
+
+        memcpy(entries[entry_count].name, entry->d_name, name_length + 1);
         entries[entry_count].directory = is_directory;
         entries[entry_count].bytes = information.st_size > 0 ? (uint64_t)information.st_size : 0;
         ++entry_count;
