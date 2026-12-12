@@ -228,7 +228,9 @@ static void move_to_parent(void)
 {
     char *last_separator = strrchr(current_directory, '/');
 
-    if (last_separator && last_separator > current_directory + 4)
+    if (last_separator == current_directory + 4)
+        current_directory[5] = '\0';
+    else if (last_separator && last_separator > current_directory + 4)
         *last_separator = '\0';
 
     (void)refresh_directory();
