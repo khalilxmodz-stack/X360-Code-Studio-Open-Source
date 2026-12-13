@@ -6,14 +6,14 @@
 #define FAT16_SECTOR_BYTES 512U
 #define FAT16_SHORT_NAME_BYTES 11U
 
-typedef int (*Fat16ReadSector)(void *context, uint64_t lba, uint8_t sector[FAT16_SECTOR_BYTES]);
-typedef int (*Fat16WriteSector)(void *context, uint64_t lba, const uint8_t sector[FAT16_SECTOR_BYTES]);
+typedef int (*Fat16ReadSectors)(void *context, uint64_t lba, uint32_t count, uint8_t *sectors);
+typedef int (*Fat16WriteSectors)(void *context, uint64_t lba, uint32_t count, const uint8_t *sectors);
 typedef int (*Fat16ReadSource)(void *context, uint64_t offset, void *buffer, uint32_t bytes);
 
 typedef struct {
     void *context;
-    Fat16ReadSector read_sector;
-    Fat16WriteSector write_sector;
+    Fat16ReadSectors read_sectors;
+    Fat16WriteSectors write_sectors;
     uint64_t total_sectors;
 } Fat16BlockDevice;
 

@@ -52,16 +52,18 @@ static uint32_t calculate_cluster_count(uint32_t partition_sectors,
     return clusters;
 }
 
-static Fat16Status write_sector(Fat16Volume *volume, uint64_t lba, const uint8_t *data)
+static Fat16Status write_sectors(Fat16Volume *volume, uint64_t lba,
+    uint32_t count, const uint8_t *data)
 {
-    if (!volume->device.write_sector(volume->device.context, lba, data))
+    if (!volume->device.write_sectors(volume->device.context, lba, count, data))
         return FAT16_IO_ERROR;
     return FAT16_OK;
 }
 
-static Fat16Status read_sector(Fat16Volume *volume, uint64_t lba, uint8_t *data)
+static Fat16Status read_sectors(Fat16Volume *volume, uint64_t lba,
+    uint32_t count, uint8_t *data)
 {
-    if (!volume->device.read_sector(volume->device.context, lba, data))
+    if (!volume->device.read_sectors(volume->device.context, lba, count, data))
         return FAT16_IO_ERROR;
     return FAT16_OK;
 }
@@ -73,7 +75,7 @@ static uint32_t cluster_lba(const Fat16Volume *volume, uint16_t cluster)
 
 static uint16_t allocate_cluster(Fat16Volume *volume)
 {
-    while (volume->next_cluster < volume->cluster_count + 2U &&
+    while ((uint32_t)volume->next_cluster < volume->cluster_count + 2U &&
         volume->next_cluster < 0xFFF0U) {
         const uint16_t cluster = volume->next_cluster++;
         if (volume->fat[cluster] == 0) {
@@ -103,7 +105,7 @@ static Fat16Status add_directory_entry(Fat16Volume *volume, Fat16Directory *dire
     const uint8_t entry[32])
 {
     uint8_t sector[FAT16_SECTOR_BYTES];
-    uint32_t slot = directory->next_slot;
+    const uint32_t slot = directory->next_slot;
     uint64_t lba;
 
     if (slot >= directory->max_slots)
@@ -117,11 +119,11 @@ static Fat16Status add_directory_entry(Fat16Volume *volume, Fat16Directory *dire
             byte_offset / FAT16_SECTOR_BYTES;
     }
 
-    if (read_sector(volume, lba, sector) != FAT16_OK)
+    if (read_sectors(volume, lba, 1, sector) != FAT16_OK)
         return FAT16_IO_ERROR;
 
     memcpy(sector + (slot % 16U) * 32U, entry, 32);
-    if (write_sector(volume, lba, sector) != FAT16_OK)
+    if (write_sectors(volume, lba, 1, sector) != FAT16_OK)
         return FAT16_IO_ERROR;
 
     directory->next_slot++;
@@ -132,13 +134,15 @@ Fat16Status fat16_format(Fat16Volume *volume, const Fat16BlockDevice *device,
     const uint8_t mbr_boot_code[446], const uint8_t dos_boot_sector[512])
 {
     uint8_t sector[FAT16_SECTOR_BYTES];
+    uint8_t *zero_fat = NULL;
+    uint8_t *zero_root = NULL;
     uint32_t partition_sectors;
     uint32_t fat_sectors = 0;
     uint32_t root_sectors = 0;
     uint32_t cluster_count = 0;
     uint32_t sectors_per_cluster = 64;
 
-    if (!volume || !device || !device->read_sector || !device->write_sector ||
+    if (!volume || !device || !device->read_sectors || !device->write_sectors ||
         !mbr_boot_code || !dos_boot_sector ||
         device->total_sectors <= FAT16_PARTITION_START + 65536U ||
         device->total_sectors > 0xFFFFFFFFULL)
@@ -147,9 +151,8 @@ Fat16Status fat16_format(Fat16Volume *volume, const Fat16BlockDevice *device,
     memset(volume, 0, sizeof(*volume));
     volume->device = *device;
 
-    if (dos_boot_sector[0] != 0xEB && dos_boot_sector[0] != 0xE9)
-        return FAT16_BAD_ARGUMENT;
-    if (dos_boot_sector[510] != 0x55 || dos_boot_sector[511] != 0xAA)
+    if ((dos_boot_sector[0] != 0xEB && dos_boot_sector[0] != 0xE9) ||
+        dos_boot_sector[510] != 0x55 || dos_boot_sector[511] != 0xAA)
         return FAT16_BAD_ARGUMENT;
 
     partition_sectors = (uint32_t)(device->total_sectors - FAT16_PARTITION_START);
@@ -157,7 +160,7 @@ Fat16Status fat16_format(Fat16Volume *volume, const Fat16BlockDevice *device,
         partition_sectors = FAT16_MAX_PARTITION_SECTORS;
 
     /* Select a cluster size which stays inside the FAT16 cluster-count limits. */
-    while (sectors_per_cluster >= 1) {
+    for (;;) {
         cluster_count = calculate_cluster_count(partition_sectors, sectors_per_cluster,
             &fat_sectors, &root_sectors);
         if (cluster_count >= FAT16_MIN_CLUSTERS && cluster_count <= FAT16_MAX_CLUSTERS)
@@ -199,11 +202,11 @@ Fat16Status fat16_format(Fat16Volume *volume, const Fat16BlockDevice *device,
     /* Build a Legacy BIOS MBR with one active FAT16 partition. */
     memset(sector, 0, sizeof(sector));
     memcpy(sector, mbr_boot_code, 446);
-    sector[446] = 0x80;     /* Active */
-    sector[447] = 1;         /* Start head */
-    sector[448] = 1;         /* Start sector / cylinder high bits */
-    sector[449] = 0;         /* Start cylinder */
-    sector[450] = 0x06;      /* FAT16, under 2 GiB */
+    sector[446] = 0x80;
+    sector[447] = 1;
+    sector[448] = 1;
+    sector[449] = 0;
+    sector[450] = 0x06;
     sector[451] = 0xFE;
     sector[452] = 0xFF;
     sector[453] = 0xFF;
@@ -211,7 +214,7 @@ Fat16Status fat16_format(Fat16Volume *volume, const Fat16BlockDevice *device,
     put_le32(sector + 458, volume->partition_sectors);
     sector[510] = 0x55;
     sector[511] = 0xAA;
-    if (write_sector(volume, 0, sector) != FAT16_OK)
+    if (write_sectors(volume, 0, 1, sector) != FAT16_OK)
         goto io_fail;
 
     /* Preserve the DOS bootstrap from the El Torito floppy and replace its BPB. */
@@ -237,29 +240,21 @@ Fat16Status fat16_format(Fat16Volume *volume, const Fat16BlockDevice *device,
     volume->boot_sector[510] = 0x55;
     volume->boot_sector[511] = 0xAA;
 
-    if (write_sector(volume, volume->partition_start, volume->boot_sector) != FAT16_OK)
+    if (write_sectors(volume, volume->partition_start, 1, volume->boot_sector) != FAT16_OK)
         goto io_fail;
 
-    /* Initialize FAT copies. FAT[0] and FAT[1] are the reserved entries. */
-    for (uint32_t i = 0; i < fat_sectors; ++i) {
-        memset(sector, 0, sizeof(sector));
-        if (i == 0) {
-            sector[0] = 0xF8;
-            sector[1] = 0xFF;
-            sector[2] = 0xFF;
-            sector[3] = 0xFF;
-        }
-        if (write_sector(volume, volume->fat1_lba + i, sector) != FAT16_OK ||
-            write_sector(volume, volume->fat2_lba + i, sector) != FAT16_OK)
-            goto io_fail;
-    }
+    zero_fat = calloc(fat_sectors, FAT16_SECTOR_BYTES);
+    zero_root = calloc(root_sectors, FAT16_SECTOR_BYTES);
+    if (!zero_fat || !zero_root)
+        goto memory_fail;
 
-    /* Clear the fixed root directory. */
-    memset(sector, 0, sizeof(sector));
-    for (uint32_t i = 0; i < root_sectors; ++i) {
-        if (write_sector(volume, volume->root_lba + i, sector) != FAT16_OK)
-            goto io_fail;
-    }
+    if (write_sectors(volume, volume->fat1_lba, fat_sectors, zero_fat) != FAT16_OK ||
+        write_sectors(volume, volume->fat2_lba, fat_sectors, zero_fat) != FAT16_OK ||
+        write_sectors(volume, volume->root_lba, root_sectors, zero_root) != FAT16_OK)
+        goto io_fail;
+
+    free(zero_fat);
+    free(zero_root);
 
     volume->root.first_cluster = 0;
     volume->root.parent_cluster = 0;
@@ -268,17 +263,24 @@ Fat16Status fat16_format(Fat16Volume *volume, const Fat16BlockDevice *device,
 
     return FAT16_OK;
 
+memory_fail:
+    free(zero_fat);
+    free(zero_root);
+    fat16_close(volume);
+    return FAT16_NOT_ENOUGH_SPACE;
+
 io_fail:
-    free(volume->fat);
-    volume->fat = NULL;
+    free(zero_fat);
+    free(zero_root);
+    fat16_close(volume);
     return FAT16_IO_ERROR;
 }
 
 Fat16Status fat16_create_directory(Fat16Volume *volume, Fat16Directory *parent,
     const char name[FAT16_SHORT_NAME_BYTES], Fat16Directory *created)
 {
-    uint8_t sector[FAT16_SECTOR_BYTES];
     uint8_t entry[32];
+    uint8_t *zero_directory;
     uint16_t cluster;
     Fat16Status status;
 
@@ -289,11 +291,14 @@ Fat16Status fat16_create_directory(Fat16Volume *volume, Fat16Directory *parent,
     if (cluster == 0)
         return FAT16_NOT_ENOUGH_SPACE;
 
-    memset(sector, 0, sizeof(sector));
-    for (uint32_t i = 0; i < volume->sectors_per_cluster; ++i) {
-        if (write_sector(volume, cluster_lba(volume, cluster) + i, sector) != FAT16_OK)
-            return FAT16_IO_ERROR;
-    }
+    zero_directory = calloc(volume->sectors_per_cluster, FAT16_SECTOR_BYTES);
+    if (!zero_directory)
+        return FAT16_NOT_ENOUGH_SPACE;
+    status = write_sectors(volume, cluster_lba(volume, cluster),
+        volume->sectors_per_cluster, zero_directory);
+    free(zero_directory);
+    if (status != FAT16_OK)
+        return status;
 
     *created = (Fat16Directory){cluster, parent->first_cluster, 0,
         volume->sectors_per_cluster * 16U};
@@ -317,20 +322,28 @@ Fat16Status fat16_write_file(Fat16Volume *volume, Fat16Directory *parent,
     Fat16ReadSource read_source, void *source_context)
 {
     uint8_t entry[32];
-    uint8_t sector[FAT16_SECTOR_BYTES];
+    uint8_t *cluster_buffer;
     uint32_t remaining = bytes;
     uint64_t source_offset = 0;
     uint16_t first_cluster = 0;
     uint16_t previous_cluster = 0;
-    Fat16Status status;
+    const uint32_t cluster_bytes = volume ? volume->sectors_per_cluster * FAT16_SECTOR_BYTES : 0;
+    Fat16Status status = FAT16_OK;
 
-    if (!volume || !volume->fat || !parent || !name || !read_source)
+    if (!volume || !volume->fat || !parent || !name || !read_source || cluster_bytes == 0)
         return FAT16_BAD_ARGUMENT;
+
+    cluster_buffer = malloc(cluster_bytes);
+    if (!cluster_buffer)
+        return FAT16_NOT_ENOUGH_SPACE;
 
     while (remaining != 0) {
         const uint16_t cluster = allocate_cluster(volume);
-        if (cluster == 0)
-            return FAT16_NOT_ENOUGH_SPACE;
+        const uint32_t amount = remaining < cluster_bytes ? remaining : cluster_bytes;
+        if (cluster == 0) {
+            status = FAT16_NOT_ENOUGH_SPACE;
+            goto cleanup;
+        }
 
         if (first_cluster == 0)
             first_cluster = cluster;
@@ -338,45 +351,49 @@ Fat16Status fat16_write_file(Fat16Volume *volume, Fat16Directory *parent,
             volume->fat[previous_cluster] = cluster;
         previous_cluster = cluster;
 
-        for (uint32_t s = 0; s < volume->sectors_per_cluster; ++s) {
-            const uint32_t amount = remaining < FAT16_SECTOR_BYTES
-                ? remaining : FAT16_SECTOR_BYTES;
-            memset(sector, 0, sizeof(sector));
-            if (amount != 0 && !read_source(source_context, source_offset, sector, amount))
-                return FAT16_SOURCE_ERROR;
-            status = write_sector(volume, cluster_lba(volume, cluster) + s, sector);
-            if (status != FAT16_OK)
-                return status;
-            remaining -= amount;
-            source_offset += amount;
+        memset(cluster_buffer, 0, cluster_bytes);
+        if (amount != 0 && !read_source(source_context, source_offset, cluster_buffer, amount)) {
+            status = FAT16_SOURCE_ERROR;
+            goto cleanup;
         }
+
+        status = write_sectors(volume, cluster_lba(volume, cluster),
+            volume->sectors_per_cluster, cluster_buffer);
+        if (status != FAT16_OK)
+            goto cleanup;
+
+        remaining -= amount;
+        source_offset += amount;
     }
 
     fill_dir_entry(entry, name, 0x20, first_cluster, bytes);
-    return add_directory_entry(volume, parent, entry);
+    status = add_directory_entry(volume, parent, entry);
+
+cleanup:
+    free(cluster_buffer);
+    return status;
 }
 
 Fat16Status fat16_finish(Fat16Volume *volume)
 {
-    uint8_t sector[FAT16_SECTOR_BYTES];
+    uint8_t *fat_buffer;
 
     if (!volume || !volume->fat)
         return FAT16_BAD_ARGUMENT;
 
-    for (uint32_t i = 0; i < volume->fat_sectors; ++i) {
-        memset(sector, 0, sizeof(sector));
-        for (uint32_t j = 0; j < FAT16_SECTOR_BYTES / 2U; ++j) {
-            const uint32_t index = i * (FAT16_SECTOR_BYTES / 2U) + j;
-            if (index < volume->cluster_count + 2U)
-                put_le16(sector + j * 2U, volume->fat[index]);
-        }
+    fat_buffer = calloc(volume->fat_sectors, FAT16_SECTOR_BYTES);
+    if (!fat_buffer)
+        return FAT16_NOT_ENOUGH_SPACE;
 
-        if (write_sector(volume, volume->fat1_lba + i, sector) != FAT16_OK ||
-            write_sector(volume, volume->fat2_lba + i, sector) != FAT16_OK)
-            return FAT16_IO_ERROR;
-    }
+    for (uint32_t i = 0; i < volume->cluster_count + 2U; ++i)
+        put_le16(fat_buffer + i * 2U, volume->fat[i]);
 
-    return FAT16_OK;
+    const Fat16Status status =
+        write_sectors(volume, volume->fat1_lba, volume->fat_sectors, fat_buffer) == FAT16_OK &&
+        write_sectors(volume, volume->fat2_lba, volume->fat_sectors, fat_buffer) == FAT16_OK
+            ? FAT16_OK : FAT16_IO_ERROR;
+    free(fat_buffer);
+    return status;
 }
 
 void fat16_close(Fat16Volume *volume)

@@ -9,7 +9,6 @@
 
 typedef struct {
     uint8_t *bytes;
-    uint64_t capacity;
     unsigned writes;
     unsigned reads;
 } MockDisk;
@@ -26,22 +25,22 @@ static void check(const char *name, int condition)
     }
 }
 
-static int mock_read(void *context, uint64_t lba, uint8_t sector[512])
+static int mock_read(void *context, uint64_t lba, uint32_t count, uint8_t *sectors)
 {
     MockDisk *disk = context;
-    if (lba >= MOCK_SECTORS)
+    if (lba > MOCK_SECTORS || count > MOCK_SECTORS - lba)
         return 0;
-    memcpy(sector, disk->bytes + (size_t)lba * 512U, 512);
+    memcpy(sectors, disk->bytes + (size_t)lba * 512U, (size_t)count * 512U);
     ++disk->reads;
     return 1;
 }
 
-static int mock_write(void *context, uint64_t lba, const uint8_t sector[512])
+static int mock_write(void *context, uint64_t lba, uint32_t count, const uint8_t *sectors)
 {
     MockDisk *disk = context;
-    if (lba >= MOCK_SECTORS)
+    if (lba > MOCK_SECTORS || count > MOCK_SECTORS - lba)
         return 0;
-    memcpy(disk->bytes + (size_t)lba * 512U, sector, 512);
+    memcpy(disk->bytes + (size_t)lba * 512U, sectors, (size_t)count * 512U);
     ++disk->writes;
     return 1;
 }
@@ -49,7 +48,8 @@ static int mock_write(void *context, uint64_t lba, const uint8_t sector[512])
 static int memory_source(void *context, uint64_t offset, void *buffer, uint32_t bytes)
 {
     const char *source = context;
-    if (offset > strlen(source) || bytes > strlen(source) - offset)
+    const size_t length = strlen(source);
+    if (offset > length || bytes > length - offset)
         return 0;
     memcpy(buffer, source + offset, bytes);
     return 1;
@@ -77,7 +77,6 @@ int main(void)
     uint8_t name[11];
 
     disk.bytes = calloc(MOCK_SECTORS, 512U);
-    disk.capacity = MOCK_SECTORS * 512U;
     disk.writes = disk.reads = 0;
     check("allocate sparse test disk", disk.bytes != NULL);
     if (!disk.bytes)
@@ -91,8 +90,8 @@ int main(void)
     mbr_code[0] = 0xFA;
 
     device.context = &disk;
-    device.read_sector = mock_read;
-    device.write_sector = mock_write;
+    device.read_sectors = mock_read;
+    device.write_sectors = mock_write;
     device.total_sectors = MOCK_DISK_SECTORS;
 
     check("format FAT16 volume", fat16_format(&volume, &device, mbr_code, dos_boot) == FAT16_OK);
@@ -128,6 +127,7 @@ int main(void)
         (size_t)(volume.data_lba + 64U) * 512U, "Setup", 5) == 0);
     check("nested source file bytes written", memcmp(disk.bytes +
         (size_t)(volume.data_lba + 128U) * 512U, "CAB!!", 5) == 0);
+
     check("root directory includes SETUP", memcmp(
         disk.bytes + (size_t)volume.root_lba * 512U + 32, "SETUP   EXE", 11) == 0);
     check("root directory includes WIN98", memcmp(
