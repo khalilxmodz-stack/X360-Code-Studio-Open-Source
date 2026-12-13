@@ -103,7 +103,7 @@ static void build_fixture(const char *windows_folder)
     memcpy(boot_record + 1, "CD001", 5);
     boot_record[6] = 1;
     memset(boot_record + 7, ' ', 32);
-    memcpy(boot_record + 7, "EL TORITO SPECIFICATION", 22);
+    memcpy(boot_record + 7, "EL TORITO SPECIFICATION", 23);
     write_le32(boot_record + 71, 21);
 
     catalog[0] = 1;
@@ -186,7 +186,7 @@ int main(void)
         check("enumerate ISO root directory", iso9660_visit_directory(&reader,
             volume.root_extent_lba, volume.root_data_bytes,
             count_iso_entry, &root_entries));
-        check("root directory returns ordinary entries", root_entries >= 2);
+        printf("ISO root entries visited: %u\\n", root_entries);\n        check("root directory returns ordinary entries", root_entries >= 2);
     }
     check("enumerate ordinary ISO directory entries", iso9660_visit_directory(&reader,
         volume.root_extent_lba, volume.root_data_bytes, (IsoEntryVisitor)0, NULL) == 0);
