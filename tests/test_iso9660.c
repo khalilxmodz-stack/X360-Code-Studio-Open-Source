@@ -4,7 +4,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define IMAGE_SECTORS 64U
+#define IMAGE_SECTORS 800U
 #define IMAGE_BYTES (IMAGE_SECTORS * ISO9660_SECTOR_BYTES)
 
 static uint8_t iso[IMAGE_BYTES];
