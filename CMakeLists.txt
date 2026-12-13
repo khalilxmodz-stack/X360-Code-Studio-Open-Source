@@ -4,6 +4,7 @@ project(KIX_X360_USB_Flasher C)
 add_executable(KIXFlasher
     main.c
     src/image_rules.c
+    src/iso9660.c
 )
 
 target_include_directories(KIXFlasher PRIVATE

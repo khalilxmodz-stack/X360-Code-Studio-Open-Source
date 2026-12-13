@@ -74,6 +74,10 @@ jobs:
             -Iinclude src/image_rules.c tests/test_image_rules.c \
             -o build-host/test_image_rules
           ./build-host/test_image_rules
+          cc -std=c11 -Wall -Wextra -Werror \
+            -Iinclude src/iso9660.c tests/test_iso9660.c \
+            -o build-host/test_iso9660
+          ./build-host/test_iso9660
 
       - name: Configure XEX project
         run: |

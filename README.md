@@ -2,7 +2,7 @@
 
 A native Xbox 360 homebrew utility for writing raw **.iso** and **.img** disk images to an external USB mass-storage device.
 
-Built for RGH/JTAG consoles and launched as an unsigned XEX through Aurora. The project is a USB image writer, not a Windows installer creator.
+Built for RGH/JTAG consoles and launched as an unsigned XEX through Aurora. The existing release is a USB image writer. The new Windows ISO preparation engine is being built in staged, testable modules.
 
 ## Windows 95, Windows 98 and Windows XP
 
@@ -36,6 +36,18 @@ Before showing the USB target screen and again immediately before writing, KIX c
 A normal Windows installation CD ISO normally has an El Torito CD boot layout rather than a USB-HDD MBR layout, so it will be rejected with an explanation. Use a prepared whole-disk IMG instead.
 
 **Important:** Passing the MBR check is not proof that the media will boot. The validator cannot execute the boot code, inspect every filesystem boot sector, verify that all Windows setup files are present, or test a particular PC BIOS. The only definitive compatibility test is booting the finished USB on the target computer.
+
+## Windows ISO preparation engine (development)
+
+The first preparer milestone adds an ISO 9660 reader and source detector for:
+
+- Windows 95 discs containing a `WIN95/SETUP.EXE` source tree.
+- Windows 98 discs containing a `WIN98/SETUP.EXE` source tree.
+- Windows XP discs containing `I386/SETUPLDR.BIN`, `TXTSETUP.SIF` and `NTDETECT.COM`.
+
+It also reads the El Torito boot catalog and reports whether the ISO contains floppy-emulation or no-emulation boot media. ISO 9660 primary-volume file identifiers are supported; Joliet/UDF-only names and Rock Ridge extensions are not yet supported.
+
+**This milestone is an ISO inspection/parser layer, not the USB media builder yet.** It does not currently format a FAT partition, install a PC BIOS MBR/VBR boot chain, copy the ISO tree to USB or implement the Windows XP text-mode USB setup staging. Those are the next required stages; do not treat an inspected ISO as a ready-to-boot USB until those stages land and are tested on hardware.
 
 ## Supported image files
 
@@ -92,7 +104,7 @@ The GitHub Actions workflow:
 - Builds the XSDK PowerPC cross-toolchain when the cache is cold.
 - Caches the installed compiler, its build work directory, and the SDK library.
 - Reuses the cached toolchain on subsequent builds when the XSDK revision and toolchain sources match.
-- Runs host-side tests for extension filtering, image-size validation, and Legacy-BIOS MBR inspection.
+- Runs host-side tests for extension filtering, image-size validation, Legacy-BIOS MBR inspection, ISO 9660 directory parsing and Windows source detection.
 - Builds and uploads `KIXFlasher.xex` as a workflow artifact.
 
 The first build can take longer because the Xbox 360 cross-compiler is built from verified upstream source archives. Later builds should skip those toolchain stages while the cache remains valid.
