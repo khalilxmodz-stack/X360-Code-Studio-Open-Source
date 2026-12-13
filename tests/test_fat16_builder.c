@@ -121,10 +121,20 @@ int main(void)
 
     check("FAT media descriptor", disk.bytes[(size_t)volume.fat1_lba * 512U] == 0xF8);
     check("FAT reserved entry", disk.bytes[(size_t)volume.fat1_lba * 512U + 3] == 0xFF);
+    check("directory cluster marked end-of-chain", volume.fat[2] == 0xFFFF);
+    check("root file cluster allocated", volume.fat[3] == 0xFFFF);
+    check("nested file cluster allocated", volume.fat[4] == 0xFFFF);
+    check("DOS source file bytes written", memcmp(disk.bytes +
+        (size_t)(volume.data_lba + 64U) * 512U, "Setup", 5) == 0);
+    check("nested source file bytes written", memcmp(disk.bytes +
+        (size_t)(volume.data_lba + 128U) * 512U, "CAB!!", 5) == 0);
     check("root directory includes SETUP", memcmp(
         disk.bytes + (size_t)volume.root_lba * 512U + 32, "SETUP   EXE", 11) == 0);
     check("root directory includes WIN98", memcmp(
         disk.bytes + (size_t)volume.root_lba * 512U, "WIN98      ", 11) == 0);
+    check("subdirectory has dot and dot-dot entries", memcmp(
+        disk.bytes + (size_t)volume.data_lba * 512U, ".          ", 11) == 0 &&
+        memcmp(disk.bytes + (size_t)volume.data_lba * 512U + 32U, "..         ", 11) == 0);
 
     fat16_close(&volume);
     free(disk.bytes);

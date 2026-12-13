@@ -8,6 +8,14 @@
 #define IMAGE_BYTES (IMAGE_SECTORS * ISO9660_SECTOR_BYTES)
 
 static uint8_t iso[IMAGE_BYTES];
+
+static int count_iso_entry(void *context, const IsoEntry *entry)
+{
+    unsigned *count = context;
+    if (entry && entry->name[0])
+        ++*count;
+    return 1;
+}
 static unsigned checks;
 static unsigned failures;
 
@@ -79,7 +87,6 @@ static void build_fixture(const char *windows_folder)
     uint8_t *boot_record = iso + 17 * ISO9660_SECTOR_BYTES;
     uint8_t *catalog = iso + 21 * ISO9660_SECTOR_BYTES;
     uint8_t *root = iso + 22 * ISO9660_SECTOR_BYTES;
-    uint8_t *os_directory = iso + 23 * ISO9660_SECTOR_BYTES;
     uint8_t *i386_directory = iso + 25 * ISO9660_SECTOR_BYTES;
     uint8_t validation_checksum;
     uint32_t sum = 0;
@@ -173,6 +180,13 @@ int main(void)
     check("read boot image location", volume.boot_image_lba == 24 && volume.boot_image_bytes == 1440U * 1024U);
     check("detect Windows 98 source", iso9660_detect_windows(&reader, &volume, &info));
     check("Windows 98 classification", info.kind == WINDOWS_SOURCE_98 && info.has_setup_files);
+    {
+        unsigned root_entries = 0;
+        check("enumerate ISO root directory", iso9660_visit_directory(&reader,
+            volume.root_extent_lba, volume.root_data_bytes,
+            count_iso_entry, &root_entries));
+        check("root directory returns ordinary entries", root_entries >= 3);
+    }
     check("enumerate ordinary ISO directory entries", iso9660_visit_directory(&reader,
         volume.root_extent_lba, volume.root_data_bytes, (IsoEntryVisitor)0, NULL) == 0);
 

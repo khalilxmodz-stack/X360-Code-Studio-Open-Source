@@ -24,19 +24,6 @@ static void put_le32(uint8_t *p, uint32_t value)
     p[3] = (uint8_t)(value >> 24);
 }
 
-static uint16_t get_le16(const uint8_t *p)
-{
-    return (uint16_t)((uint16_t)p[0] | ((uint16_t)p[1] << 8));
-}
-
-static uint32_t get_le32(const uint8_t *p)
-{
-    return (uint32_t)p[0] |
-        ((uint32_t)p[1] << 8) |
-        ((uint32_t)p[2] << 16) |
-        ((uint32_t)p[3] << 24);
-}
-
 static uint32_t sectors_for_fat(uint32_t clusters)
 {
     return ((clusters + 2U) * 2U + FAT16_SECTOR_BYTES - 1U) / FAT16_SECTOR_BYTES;
@@ -308,7 +295,7 @@ Fat16Status fat16_create_directory(Fat16Volume *volume, Fat16Directory *parent,
             return FAT16_IO_ERROR;
     }
 
-    *created = (Fat16Directory){cluster, parent->first_cluster, 2,
+    *created = (Fat16Directory){cluster, parent->first_cluster, 0,
         volume->sectors_per_cluster * 16U};
 
     fill_dir_entry(entry, ".          ", 0x10, cluster, 0);
