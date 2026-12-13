@@ -94,6 +94,8 @@ static size_t selected_device;
 static char current_directory[PATH_BYTES] = "hdd:/";
 static char selected_image[PATH_BYTES];
 static uint64_t selected_image_bytes;
+static ImageBootInfo selected_boot_info;
+static char selected_image_report[160] = "No image selected.";
 static uint32_t screen_width;
 static uint32_t screen_height;
 static Screen screen = SCREEN_BROWSER;
@@ -398,7 +400,8 @@ static void render_targets(void)
 
     draw_at(42, 540, TEXT_ARGB, "Selected image: %s", selected_image);
     draw_at(42, 574, MUTED_ARGB, "Image size: %" PRIu64 " bytes", selected_image_bytes);
-    draw_at(42, 636, YELLOW_ARGB, "%s", result_message);
+    draw_at(42, 610, GREEN_ARGB, "%s", selected_image_report);
+    draw_at(42, 646, YELLOW_ARGB, "%s", result_message);
     end_frame(address);
 }
 
@@ -445,6 +448,53 @@ static bool read_exact(int descriptor, uint8_t *buffer, uint32_t bytes)
         completed += (uint32_t)count;
     }
 
+    return true;
+}
+
+static bool inspect_image_file(const char *path, uint64_t expected_bytes, ImageBootInfo *info)
+{
+    int descriptor = -1;
+    struct stat information;
+    uint8_t mbr[512];
+    ImageBootStatus status;
+
+    descriptor = open(path, O_RDONLY);
+    if (descriptor < 0) {
+        (void)snprintf(result_message, sizeof(result_message),
+            "Cannot open image for boot-layout check (error %d).", errno);
+        return false;
+    }
+
+    if (fstat(descriptor, &information) != 0 || !S_ISREG(information.st_mode) ||
+        information.st_size <= 0 || (uint64_t)information.st_size != expected_bytes) {
+        (void)snprintf(result_message, sizeof(result_message),
+            "Image changed or its file information is invalid. Refresh the HDD folder.");
+        (void)close(descriptor);
+        return false;
+    }
+
+    if (!read_exact(descriptor, mbr, sizeof(mbr))) {
+        (void)snprintf(result_message, sizeof(result_message),
+            "Could not read the first 512 bytes of the image (error %d).", errno);
+        (void)close(descriptor);
+        return false;
+    }
+    (void)close(descriptor);
+
+    status = image_inspect_mbr(mbr, expected_bytes, info);
+    if (status != IMAGE_BOOT_OK) {
+        (void)snprintf(result_message, sizeof(result_message),
+            "Not a Legacy-BIOS USB disk image: %s", image_boot_status_message(status));
+        (void)snprintf(selected_image_report, sizeof(selected_image_report),
+            "Boot-layout check failed: %s", image_boot_status_message(status));
+        return false;
+    }
+
+    (void)snprintf(selected_image_report, sizeof(selected_image_report),
+        "Active %s partition: LBA %u, %u sectors. MBR structure OK.",
+        image_boot_kind_name(info->kind), info->partition_start_lba, info->partition_sectors);
+    (void)snprintf(result_message, sizeof(result_message),
+        "Legacy-BIOS disk layout passed the structural check. Actual boot still depends on the BIOS.");
     return true;
 }
 
@@ -499,8 +549,15 @@ static bool flash_raw_image(UsbDevice *device, const char *image_path, uint64_t 
     }
 
     expected_bytes = (uint64_t)information.st_size;
-    if (image_kind_from_path(image_path) == IMAGE_KIND_UNSUPPORTED ||
-        !image_size_is_compatible(expected_bytes, device->capacity_bytes, device->sector_bytes)) {
+    if (image_kind_from_path(image_path) == IMAGE_KIND_UNSUPPORTED) {
+        (void)snprintf(result_message, sizeof(result_message), "Only .iso and .img files are accepted.");
+        goto cleanup;
+    }
+
+    if (!inspect_image_file(image_path, expected_bytes, &selected_boot_info))
+        goto cleanup;
+
+    if (!image_size_is_compatible(expected_bytes, device->capacity_bytes, device->sector_bytes)) {
         (void)snprintf(result_message, sizeof(result_message),
             "Image type, size, or sector alignment is not compatible with this USB device.");
         goto cleanup;
@@ -598,8 +655,10 @@ static void render_confirmation(uint32_t held_ms)
     draw_at(42, 230, TEXT_ARGB, "Image bytes: %" PRIu64, selected_image_bytes);
     draw_at(42, 264, TEXT_ARGB, "Target: %s", devices[selected_device].label);
     draw_at(42, 298, TEXT_ARGB, "Target capacity: %" PRIu64 " bytes", devices[selected_device].capacity_bytes);
-    draw_at(42, 366, YELLOW_ARGB, "The image is copied raw from byte 0. No ISO conversion is performed.");
-    draw_at(42, 404, MUTED_ARGB, "Hold A for 3 seconds to start. Release to cancel the timer. B goes back.");
+    draw_at(42, 348, GREEN_ARGB, "%s", selected_image_report);
+    draw_at(42, 382, YELLOW_ARGB, "The image is copied raw from byte 0. No ISO conversion is performed.");
+    draw_at(42, 420, MUTED_ARGB, "MBR validation is structural only; it cannot guarantee this PC will boot.");
+    draw_at(42, 454, MUTED_ARGB, "Hold A for 3 seconds to start. Release to cancel the timer. B goes back.");
 
     if (held_ms != 0)
         draw_at(42, 466, RED_ARGB, "Confirmation: %u / 3000 ms", held_ms);
@@ -685,6 +744,8 @@ static void handle_browser_input(uint16_t pressed)
 
         (void)snprintf(selected_image, sizeof(selected_image), "%s", path);
         selected_image_bytes = item->bytes;
+        if (!inspect_image_file(selected_image, selected_image_bytes, &selected_boot_info))
+            return;
         scan_usb_devices();
         screen = SCREEN_TARGET;
     }
