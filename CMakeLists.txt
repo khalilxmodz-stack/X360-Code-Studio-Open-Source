@@ -5,6 +5,7 @@ add_executable(KIXFlasher
     main.c
     src/image_rules.c
     src/iso9660.c
+    src/fat16_builder.c
 )
 
 target_include_directories(KIXFlasher PRIVATE

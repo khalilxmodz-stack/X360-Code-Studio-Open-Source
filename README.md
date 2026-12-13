@@ -47,7 +47,7 @@ The first preparer milestone adds an ISO 9660 reader and source detector for:
 
 It also reads the El Torito boot catalog and reports whether the ISO contains floppy-emulation or no-emulation boot media. ISO 9660 primary-volume file identifiers are supported; Joliet/UDF-only names and Rock Ridge extensions are not yet supported.
 
-**This milestone is an ISO inspection/parser layer, not the USB media builder yet.** It does not currently format a FAT partition, install a PC BIOS MBR/VBR boot chain, copy the ISO tree to USB or implement the Windows XP text-mode USB setup staging. Those are the next required stages; do not treat an inspected ISO as a ready-to-boot USB until those stages land and are tested on hardware.
+**The next backend milestone now adds a testable FAT16 formatter/writer.** It creates a DOS BPB/VBR from a Windows 9x El Torito floppy boot sector, an active MBR partition and FAT16 directory/file structures. The ISO parser can enumerate files and detect Windows sources. The current XEX UI still uses the raw image path; the end-to-end ISO-to-USB workflow and DOS boot-file extraction/copy are not yet wired into the app. XP still needs a separate text-mode setup strategy. Do not treat these backend modules as a finished installer until integration and real PC boot tests are complete.
 
 ## Supported image files
 
@@ -104,7 +104,7 @@ The GitHub Actions workflow:
 - Builds the XSDK PowerPC cross-toolchain when the cache is cold.
 - Caches the installed compiler, its build work directory, and the SDK library.
 - Reuses the cached toolchain on subsequent builds when the XSDK revision and toolchain sources match.
-- Runs host-side tests for extension filtering, image-size validation, Legacy-BIOS MBR inspection, ISO 9660 directory parsing and Windows source detection.
+- Runs host-side tests for extension filtering, image-size validation, Legacy-BIOS MBR inspection, ISO 9660 parsing/source detection, and FAT16 partition/file-system generation.
 - Builds and uploads `KIXFlasher.xex` as a workflow artifact.
 
 The first build can take longer because the Xbox 360 cross-compiler is built from verified upstream source archives. Later builds should skip those toolchain stages while the cache remains valid.

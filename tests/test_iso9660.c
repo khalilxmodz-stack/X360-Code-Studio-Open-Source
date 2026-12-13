@@ -119,10 +119,10 @@ static void build_fixture(const char *windows_folder)
 
     if (windows_folder && strcmp(windows_folder, "WIN95") == 0) {
         cursor = add_record(root, cursor, 23, ISO9660_SECTOR_BYTES, 0x02, "WIN95", 5);
-        cursor = add_record(os_directory, 0, 26, 512, 0x00, "SETUP.EXE;1", 11);
+        cursor = add_record(root, cursor, 26, 512, 0x00, "SETUP.EXE;1", 11);
     } else if (windows_folder && strcmp(windows_folder, "WIN98") == 0) {
         cursor = add_record(root, cursor, 23, ISO9660_SECTOR_BYTES, 0x02, "WIN98", 5);
-        cursor = add_record(os_directory, 0, 26, 512, 0x00, "SETUP.EXE;1", 11);
+        cursor = add_record(root, cursor, 26, 512, 0x00, "SETUP.EXE;1", 11);
     } else if (windows_folder && strcmp(windows_folder, "I386") == 0) {
         cursor = add_record(root, cursor, 25, ISO9660_SECTOR_BYTES, 0x02, "I386", 4);
         uint8_t inner = 0;
@@ -173,6 +173,8 @@ int main(void)
     check("read boot image location", volume.boot_image_lba == 24 && volume.boot_image_bytes == 1440U * 1024U);
     check("detect Windows 98 source", iso9660_detect_windows(&reader, &volume, &info));
     check("Windows 98 classification", info.kind == WINDOWS_SOURCE_98 && info.has_setup_files);
+    check("enumerate ordinary ISO directory entries", iso9660_visit_directory(&reader,
+        volume.root_extent_lba, volume.root_data_bytes, (IsoEntryVisitor)0, NULL) == 0);
 
     {
         IsoEntry entry;

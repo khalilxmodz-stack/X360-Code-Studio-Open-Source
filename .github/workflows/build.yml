@@ -37,7 +37,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y \
-            build-essential bison flex texinfo \
+            build-essential bison flex texinfo nasm \
             libgmp-dev libmpfr-dev libmpc-dev \
             curl xz-utils patch python3 cmake ninja-build
 
@@ -78,6 +78,10 @@ jobs:
             -Iinclude src/iso9660.c tests/test_iso9660.c \
             -o build-host/test_iso9660
           ./build-host/test_iso9660
+          cc -std=c11 -Wall -Wextra -Werror \
+            -Iinclude src/fat16_builder.c tests/test_fat16_builder.c \
+            -o build-host/test_fat16_builder
+          ./build-host/test_fat16_builder
 
       - name: Configure XEX project
         run: |

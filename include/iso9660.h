@@ -59,12 +59,18 @@ typedef struct {
     uint32_t boot_image_bytes;
 } WindowsIsoInfo;
 
+typedef int (*IsoEntryVisitor)(void *context, const IsoEntry *entry);
+
 /* Mounts the ISO 9660 primary volume descriptor and reads its root directory. */
 int iso9660_open(const IsoReader *reader, IsoVolume *volume);
 
 /* Finds a direct child by ISO9660 primary-volume name, ignoring case and ;version. */
 int iso9660_find_child(const IsoReader *reader, uint32_t directory_lba,
     uint32_t directory_bytes, const char *name, IsoEntry *entry);
+
+/* Visits all ordinary entries in a directory. Returns 0 if the visitor stops or I/O fails. */
+int iso9660_visit_directory(const IsoReader *reader, uint32_t directory_lba,
+    uint32_t directory_bytes, IsoEntryVisitor visitor, void *context);
 
 /* Reads a file or directory extent using a checked relative offset. */
 int iso9660_read_entry(const IsoReader *reader, const IsoEntry *entry,

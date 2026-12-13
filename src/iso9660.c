@@ -114,7 +114,7 @@ static int inspect_boot_catalog(const IsoReader *reader, IsoVolume *volume)
 
     if (boot_record[0] != 0 || memcmp(boot_record + 1, "CD001", 5) != 0 ||
         boot_record[6] != 1 ||
-        memcmp(boot_record + 7, "EL TORITO SPECIFICATION", 22) != 0)
+        memcmp(boot_record + 7, "EL TORITO SPECIFICATION", 23) != 0)
         return 1; /* A valid ISO may not contain an El Torito record. */
 
     catalog_lba = read_le32(boot_record + 71);
@@ -269,6 +269,58 @@ int iso9660_find_child(const IsoReader *reader, uint32_t directory_lba,
     return 0;
 }
 
+
+int iso9660_visit_directory(const IsoReader *reader, uint32_t directory_lba,
+    uint32_t directory_bytes, IsoEntryVisitor visitor, void *context)
+{
+    uint8_t sector[ISO9660_SECTOR_BYTES];
+    uint32_t position = 0;
+
+    if (!reader || !visitor || directory_lba == 0 || directory_bytes == 0)
+        return 0;
+
+    while (position < directory_bytes) {
+        const uint32_t remaining = directory_bytes - position;
+        const uint32_t amount = remaining < ISO9660_SECTOR_BYTES
+            ? remaining : ISO9660_SECTOR_BYTES;
+        const uint64_t offset = (uint64_t)directory_lba * ISO9660_SECTOR_BYTES + position;
+
+        memset(sector, 0, sizeof(sector));
+        if (!read_checked(reader, offset, sector, amount))
+            return 0;
+
+        uint32_t cursor = 0;
+        while (cursor < amount) {
+            const uint8_t record_length = sector[cursor];
+
+            if (record_length == 0)
+                break;
+            if ((uint32_t)record_length > amount - cursor)
+                return 0;
+
+            if (record_length >= ISO_RECORD_FIXED_BYTES) {
+                const uint8_t identifier_length = sector[cursor + 32];
+                const uint8_t *identifier = sector + cursor + ISO_RECORD_FIXED_BYTES;
+
+                /* ISO special identifiers 0 and 1 mean the current/parent directory. */
+                if (identifier_length != 1 || (identifier[0] != 0 && identifier[0] != 1)) {
+                    IsoEntry entry;
+                    memset(&entry, 0, sizeof(entry));
+                    if (parse_directory_record(sector + cursor, record_length, &entry) &&
+                        !visitor(context, &entry))
+                        return 0;
+                }
+            }
+
+            cursor += record_length;
+        }
+
+        position += amount;
+    }
+
+    return 1;
+}
+
 int iso9660_read_entry(const IsoReader *reader, const IsoEntry *entry,
     uint32_t relative_offset, void *buffer, uint32_t bytes)
 {
@@ -294,8 +346,10 @@ static int contains_file(const IsoReader *reader, const IsoEntry *directory, con
 int iso9660_detect_windows(const IsoReader *reader, const IsoVolume *volume,
     WindowsIsoInfo *info)
 {
+    IsoEntry setup;
     IsoEntry directory;
-    int found = 0;
+    IsoEntry i386;
+    int has_root_setup;
 
     if (!reader || !volume || !info)
         return 0;
@@ -307,27 +361,35 @@ int iso9660_detect_windows(const IsoReader *reader, const IsoVolume *volume,
     info->boot_image_lba = volume->boot_image_lba;
     info->boot_image_bytes = volume->boot_image_bytes;
 
-    if (iso9660_find_child(reader, volume->root_extent_lba, volume->root_data_bytes,
-            "WIN95", &directory) && directory.is_directory &&
-        contains_file(reader, &directory, "SETUP.EXE")) {
+    has_root_setup = iso9660_find_child(reader, volume->root_extent_lba,
+        volume->root_data_bytes, "SETUP.EXE", &setup) && !setup.is_directory;
+
+    if (has_root_setup &&
+        iso9660_find_child(reader, volume->root_extent_lba, volume->root_data_bytes,
+            "WIN95", &directory) && directory.is_directory) {
         info->kind = WINDOWS_SOURCE_95;
         info->has_setup_files = true;
-        found = 1;
-    } else if (iso9660_find_child(reader, volume->root_extent_lba, volume->root_data_bytes,
-            "WIN98", &directory) && directory.is_directory &&
-        contains_file(reader, &directory, "SETUP.EXE")) {
-        info->kind = WINDOWS_SOURCE_98;
-        info->has_setup_files = true;
-        found = 1;
-    } else if (iso9660_find_child(reader, volume->root_extent_lba, volume->root_data_bytes,
-            "I386", &directory) && directory.is_directory &&
-        contains_file(reader, &directory, "SETUPLDR.BIN") &&
-        contains_file(reader, &directory, "TXTSETUP.SIF") &&
-        contains_file(reader, &directory, "NTDETECT.COM")) {
-        info->kind = WINDOWS_SOURCE_XP;
-        info->has_setup_files = true;
-        found = 1;
+        return 1;
     }
 
-    return found;
+    if (has_root_setup &&
+        iso9660_find_child(reader, volume->root_extent_lba, volume->root_data_bytes,
+            "WIN98", &directory) && directory.is_directory) {
+        info->kind = WINDOWS_SOURCE_98;
+        info->has_setup_files = true;
+        return 1;
+    }
+
+    if (iso9660_find_child(reader, volume->root_extent_lba, volume->root_data_bytes,
+            "I386", &i386) && i386.is_directory &&
+        contains_file(reader, &i386, "WINNT.EXE") &&
+        contains_file(reader, &i386, "SETUPLDR.BIN") &&
+        contains_file(reader, &i386, "TXTSETUP.SIF") &&
+        contains_file(reader, &i386, "NTDETECT.COM")) {
+        info->kind = WINDOWS_SOURCE_XP;
+        info->has_setup_files = true;
+        return 1;
+    }
+
+    return 0;
 }
