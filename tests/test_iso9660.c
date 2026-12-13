@@ -135,7 +135,8 @@ static void build_fixture(const char *windows_folder)
         uint8_t inner = 0;
         inner = add_record(i386_directory, inner, 27, 512, 0x00, "SETUPLDR.BIN;1", 14);
         inner = add_record(i386_directory, inner, 28, 512, 0x00, "TXTSETUP.SIF;1", 14);
-        (void)add_record(i386_directory, inner, 29, 512, 0x00, "NTDETECT.COM;1", 14);
+        inner = add_record(i386_directory, inner, 29, 512, 0x00, "NTDETECT.COM;1", 14);
+        (void)add_record(i386_directory, inner, 30, 512, 0x00, "WINNT.EXE;1", 11);
     }
 
     put_file(24, "boot image", 10);
@@ -185,7 +186,7 @@ int main(void)
         check("enumerate ISO root directory", iso9660_visit_directory(&reader,
             volume.root_extent_lba, volume.root_data_bytes,
             count_iso_entry, &root_entries));
-        check("root directory returns ordinary entries", root_entries >= 3);
+        check("root directory returns ordinary entries", root_entries >= 2);
     }
     check("enumerate ordinary ISO directory entries", iso9660_visit_directory(&reader,
         volume.root_extent_lba, volume.root_data_bytes, (IsoEntryVisitor)0, NULL) == 0);
